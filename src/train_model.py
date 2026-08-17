@@ -7,7 +7,6 @@ from tensorflow import keras
 from tensorflow.keras import layers
 from model import build_transformer_model
 
-# set random seeds for reproducibility
 random.seed(42)
 np.random.seed(42)
 tf.random.set_seed(42)
@@ -28,28 +27,21 @@ train_df = pd.read_csv(TRAIN_FILE)
 val_df = pd.read_csv(VAL_FILE)
 train_inputs = train_df["input_text"].astype(str).values
 
-# add start token to target text 
 train_targets_in = ("startseq " + train_df["target_text"].astype(str)).values
-
-# add end token to target text 
 train_targets_out = (train_df["target_text"].astype(str) + " endseq").values
-
-
 val_inputs = val_df["input_text"].astype(str).values
 val_targets_in = ("startseq " + val_df["target_text"].astype(str)).values
 val_targets_out = (val_df["target_text"].astype(str) + " endseq").values
 
-
 MAX_INPUT_TOKENS = 4000
 MAX_TARGET_TOKENS = 1000
-INPUT_SEQ_LEN = 350
+INPUT_SEQ_LEN = 500 
 TARGET_SEQ_LEN = 40
 EMBED_DIM = 64
 NUM_HEADS = 2
 FF_DIM = 128
 BATCH_SIZE = 16
 EPOCHS = 10
-
 
 input_vectorizer = layers.TextVectorization(
     max_tokens=MAX_INPUT_TOKENS,
@@ -63,18 +55,13 @@ target_vectorizer = layers.TextVectorization(
     output_sequence_length=TARGET_SEQ_LEN
 )
 
-
 input_vectorizer.adapt(train_inputs)
-
 target_vectorizer.adapt(list(train_targets_in) + list(train_targets_out))
 
 x_train = input_vectorizer(train_inputs)
 decoder_train = target_vectorizer(train_targets_in)
-
 y_train = target_vectorizer(train_targets_out)
-
 x_val = input_vectorizer(val_inputs)
-
 decoder_val = target_vectorizer(val_targets_in)
 y_val = target_vectorizer(val_targets_out)
 
@@ -92,7 +79,6 @@ model = build_transformer_model(
     num_heads=NUM_HEADS
 )
 
-
 # compile the model 
 model.compile(
     optimizer="adam",
@@ -102,6 +88,11 @@ model.compile(
 
 model.summary()
 
+early_stop = keras.callbacks.EarlyStopping(
+    monitor="val_loss",
+    patience=3,
+    restore_best_weights=True
+)
 
 # train model
 history = model.fit(
@@ -110,9 +101,9 @@ history = model.fit(
     validation_data=([x_val, decoder_val], y_val),
     batch_size=BATCH_SIZE,
     epochs=EPOCHS,
-    shuffle=False
+    shuffle=False,
+    callbacks=[early_stop]
 )
-
 
 model.save(f"{OUT_DIR}/weather_transformer.keras")
 print("Model saved to outputs/models/weather_transformer.keras")
@@ -123,25 +114,18 @@ history_df.to_csv(f"{RESULTS_DIR}/training_history.csv", index=False)
 
 test_df = pd.read_csv(TEST_FILE)
 
-
-# get model input text from test data
 test_inputs = test_df["input_text"].astype(str).values
-
 test_targets_in = ("startseq " + test_df["target_text"].astype(str)).values
 test_targets_out = (test_df["target_text"].astype(str) + " endseq").values
 
-
 x_test = input_vectorizer(test_inputs)
 decoder_test = target_vectorizer(test_targets_in)
-
 y_test = target_vectorizer(test_targets_out)
 
-# evaluate the model 
 test_loss, test_accuracy = model.evaluate(
     [x_test, decoder_test],
     y_test
 )
-
 
 test_results = pd.DataFrame([{
     "test_loss": test_loss,

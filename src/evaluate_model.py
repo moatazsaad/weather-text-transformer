@@ -2,6 +2,7 @@ import os
 import pandas as pd
 from tensorflow import keras
 from tensorflow.keras import layers
+from rouge_score import rouge_scorer
 from model import PositionalEmbedding, TransformerEncoder, TransformerDecoder
 
 
@@ -14,8 +15,21 @@ os.makedirs(RESULTS_DIR, exist_ok=True)
 
 MAX_INPUT_TOKENS = 4000
 MAX_TARGET_TOKENS = 1000
-INPUT_SEQ_LEN = 350
+INPUT_SEQ_LEN = 500 
 TARGET_SEQ_LEN = 40
+
+scorer = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=True)
+
+RAIN_LABELS = ["no rain", "light rain", "moderate rain", "heavy rain"]
+CLOUD_LABELS = ["mostly clear", "partly cloudy", "cloudy"]
+
+
+def extract_label(text, labels):
+    text = str(text).lower()
+    for label in labels:
+        if label in text:
+            return label
+    return "unknown"
 
 train_df = pd.read_csv(TRAIN_FILE)
 test_df = pd.read_csv(TEST_FILE)
@@ -38,9 +52,7 @@ target_vectorizer = layers.TextVectorization(
 )
 
 input_vectorizer.adapt(train_inputs)
-
 target_vectorizer.adapt(list(train_targets_in) + list(train_targets_out))
-
 
 # load trained model 
 model = keras.models.load_model(
@@ -52,10 +64,8 @@ model = keras.models.load_model(
     }
 )
 
-
 target_vocab = target_vectorizer.get_vocabulary()
 target_index_lookup = dict(enumerate(target_vocab))
-
 
 # function to generate one predicted weather summary
 def decode_sequence(input_text):
@@ -74,25 +84,61 @@ def decode_sequence(input_text):
     return decoded_sentence.replace("startseq", "").strip()
 
 
-# list to store sample predictions
+prediction_rows = []
 sample_rows = []
 
-
-# generate predictions for first 5 test samples
-for i in range(5):
+for i in range(len(test_df)):
 
     input_text = test_df.iloc[i]["input_text"]
     target_text = test_df.iloc[i]["target_text"]
     predicted_text = decode_sequence(input_text)
-    sample_rows.append({
+
+    rouge_l = scorer.score(target_text, predicted_text)["rougeL"].fmeasure
+
+    target_rain = extract_label(target_text, RAIN_LABELS)
+    predicted_rain = extract_label(predicted_text, RAIN_LABELS)
+
+    target_cloud = extract_label(target_text, CLOUD_LABELS)
+    predicted_cloud = extract_label(predicted_text, CLOUD_LABELS)
+
+    rain_correct = target_rain == predicted_rain
+    cloud_correct = target_cloud == predicted_cloud
+
+    row = {
         "date": test_df.iloc[i]["date"],
         "target_date": test_df.iloc[i]["target_date"],
         "target_text": target_text,
-        "predicted_text": predicted_text
-    })
+        "predicted_text": predicted_text,
+        "rouge_l": rouge_l,
+        "target_rain": target_rain,
+        "predicted_rain": predicted_rain,
+        "rain_correct": rain_correct,
+        "target_cloud": target_cloud,
+        "predicted_cloud": predicted_cloud,
+        "cloud_correct": cloud_correct
+    }
 
+    prediction_rows.append(row)
+
+    if i < 5:
+        sample_rows.append(row)
+
+
+all_predictions = pd.DataFrame(prediction_rows)
+all_predictions.to_csv(f"{RESULTS_DIR}/all_predictions.csv", index=False)
 
 sample_predictions = pd.DataFrame(sample_rows)
 sample_predictions.to_csv(f"{RESULTS_DIR}/sample_predictions.csv", index=False)
+
+generation_metrics = pd.DataFrame([{
+    "average_rouge_l": all_predictions["rouge_l"].mean(),
+    "rain_condition_accuracy": all_predictions["rain_correct"].mean(),
+    "cloud_condition_accuracy": all_predictions["cloud_correct"].mean()
+}])
+
+generation_metrics.to_csv(f"{RESULTS_DIR}/generation_metrics.csv", index=False)
+
 print("Sample predictions saved to outputs/results/sample_predictions.csv")
-print(sample_predictions)
+print("All predictions saved to outputs/results/all_predictions.csv")
+print("Generation metrics saved to outputs/results/generation_metrics.csv")
+print(generation_metrics)
