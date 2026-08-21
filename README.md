@@ -1,4 +1,3 @@
-````markdown
 # Weather Text Transformer
 
 This project builds a Transformer model that uses hourly weather data from one day to predict the next day's weather and generate a short text summary.
