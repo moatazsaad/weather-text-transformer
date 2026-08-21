@@ -1,3 +1,4 @@
+````markdown
 # Weather Text Transformer
 
 This project builds a Transformer model that uses hourly weather data from one day to predict the next day's weather and generate a short text summary.
@@ -12,14 +13,15 @@ The output is a generated weather summary for Day D+1 containing:
 - Rain condition
 - High temperature
 - Low temperature
-- Humidity
-- Wind speed
+- Average humidity
+- Average wind speed
 
 ## Data
 
 **Data source:** Open-Meteo historical weather data  
 **Location:** College Park, Maryland  
-**Date range:** January 1, 2022 to June 28, 2026
+**Date range:** January 1, 2022 to June 28, 2026  
+**Raw data file:** `data/raw/open_meteo_college_park.csv`
 
 ### Dataset Size
 
@@ -39,6 +41,8 @@ The output is a generated weather summary for Day D+1 containing:
 - Feed-forward dimension: 128
 - Batch size: 16
 - Max epochs: 10
+- Early stopping patience: 3
+- Restore best weights: Yes
 
 ## Architecture
 
@@ -136,8 +140,6 @@ Possible improvements include:
 
 * Training with more years of weather data
 * Including multiple geographic locations
-* Adding dropout or regularization
 * Tuning the embedding size, number of attention heads, and feed-forward dimension
-
 
 
