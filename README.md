@@ -1,144 +1,90 @@
-# Weather Text Transformer
+<h1 align="center">
+  <img src="./assets/readme/hero.svg" width="100%" alt="Weather Text Transformer: a Transformer encoder-decoder reads 24 hours of hourly weather and writes tomorrow's forecast as a sentence. Real test example, 18 January 2026, College Park MD: the model wrote mostly clear, no rain, high 2 °C, low 2 °C; the actual was mostly clear, no rain, high 5 °C, low −7 °C.">
+</h1>
 
-This project builds a Transformer model that uses hourly weather data from one day to predict the next day's weather and generate a short text summary.
+A sequence-to-sequence Transformer that turns one day of hourly weather readings into a one-sentence forecast for the next day. It was built to understand attention models end to end: data windows, tokenization, encoder-decoder training, decoding and evaluation. It is honestly compared with naive baselines.
 
-## Project Goal
+## Example outputs (real test days)
 
-The input is 24 hourly weather records from Day D.
+| Day | Model wrote | Actually happened |
+|---|---|---|
+| 18 → 19 Jan 2026 | mostly clear, **no rain**, high 2 °C, low 2 °C | mostly clear, **no rain**, high 5 °C, low −7 °C |
+| 15 → 16 Jan 2026 | mostly clear, **no rain**, high 2 °C, low 2 °C | partly cloudy, **no rain**, high 2 °C, low −5 °C |
+| 17 → 18 Jan 2026 | **cloudy**, no rain, high 11 °C, low 1 °C | **cloudy**, moderate rain, high 3 °C, low −2 °C |
 
-The output is a generated weather summary for Day D+1 containing:
+All 164 test predictions are in [`outputs/results/all_predictions.csv`](outputs/results/all_predictions.csv).
 
-- Cloud condition
-- Rain condition
-- High temperature
-- Low temperature
-- Average humidity
-- Average wind speed
+## Results, including what it can't do
 
-## Data
+Test set: 164 consecutive days, after the training period (chronological split, no shuffling).
 
-**Data source:** Open-Meteo historical weather data  
-**Location:** College Park, Maryland  
-**Date range:** January 1, 2022 to June 28, 2026  
-**Raw data file:** `data/raw/open_meteo_college_park.csv`
+| Metric | Model | Always the most common category | "Tomorrow = today" |
+|---|:-:|:-:|:-:|
+| Rain category accuracy | 72.6% | 72.0% | 61.3% |
+| Cloud category accuracy | **48.2%** | 37.8% | 44.2% |
+| High temperature error (MAE) | 5.6 °C | – | **4.3 °C** |
+| Low temperature error (MAE) | 5.2 °C | – | **3.4 °C** |
+| ROUGE-L (text overlap with actual) | 0.81 | | |
+| Test token accuracy | 88.7% | | |
 
-### Dataset Size
+**What this means:**
+- **Clouds:** the model has learned real signal. It beats both baselines by 4–10 points.
+- **Rain:** 118 of 164 test days had no rain, so "always predict no rain" scores 72.0%. The model's 72.6% is **no better than that**.
+- **Temperatures:** the model is **worse than copying today's values**.
+- **ROUGE-L and token accuracy look high** because most of each sentence is fixed template ("Tomorrow will be … Average wind speed …"). They measure fluency, not forecasting skill. That's why the category and MAE metrics above matter more.
 
-- Train: 1,311 samples
-- Validation: 164 samples
-- Test: 164 samples
-- Total: 1,639 samples
+Reproduce: `uv run python src/baselines.py`.
 
-## Model
+## How it works
 
-- Model type: Transformer encoder-decoder
-- Framework: TensorFlow/Keras
-- Input sequence length: 500
-- Target sequence length: 40
-- Embedding dimension: 64
-- Attention heads: 2
-- Feed-forward dimension: 128
-- Batch size: 16
-- Max epochs: 10
-- Early stopping patience: 3
-- Restore best weights: Yes
+```mermaid
+flowchart LR
+    A[Open-Meteo hourly data<br/>College Park, MD · 2022–2026] --> B[Day D: 24 hourly records<br/>serialized as text]
+    A --> C[Day D+1: rule-based<br/>target sentence]
+    B --> E[Transformer encoder<br/>self-attention]
+    E --> F[Transformer decoder<br/>masked self-attention +<br/>cross-attention]
+    C -. teacher forcing .-> F
+    F --> G[Greedy decoding →<br/>forecast sentence]
+```
 
-## Architecture
+- **Data:** 1,639 day pairs from Open-Meteo, split chronologically into 1,311 train / 164 validation / 164 test.
+- **Input:** temperature, humidity, rain, cloud, pressure, wind, wind direction and weather code for all 24 hours, written as text and vectorized to 500 tokens.
+- **Target:** a templated sentence built by rules from day D+1: cloud and rain category, high and low temperature, mean humidity and wind.
+- **Model:** encoder-decoder with positional embeddings. Embedding 64, 2 attention heads, feed-forward 128, early stopping on validation loss (patience 3, best weights restored).
+- **Attribution:** the encoder-decoder layers are adapted from the Keras sequence-to-sequence Transformer example (English→Spanish translation) and modified for this task.
 
-The model uses:
+## What I'd do differently
 
-- Positional embeddings
-- Transformer encoder with multi-head self-attention
-- Transformer decoder with masked self-attention and cross-attention
-- Feed-forward networks
-- Residual connections
-- Layer normalization
-- Final Dense layer with Softmax for next-token prediction
+The baselines point to the main design flaw. **The model reads numbers as words.** "7.1C" is a token, not a quantity, so the model can't reason about magnitude, and that plausibly explains why temperatures are worse than persistence.
 
-The encoder-decoder architecture was adapted from the Keras sequence-to-sequence Transformer example for English-to-Spanish translation and modified for next-day weather text generation.
+Next steps:
+1. Encode the 24 hours as a numeric time series (one vector per hour) and keep text only for the output.
+2. Predict the numeric fields with regression heads, and generate only the categorical words.
+3. Weight rare rain classes in the loss so the model can't win by always saying "no rain".
+4. Add more locations and years: 1,311 training days is small for a Transformer.
 
-## Results
-
-- Best validation loss: 0.3529
-- Test loss: 0.3718
-- Test token accuracy: 0.8872
-- Average ROUGE-L: 0.8068
-- Rain condition accuracy: 0.7256
-- Cloud condition accuracy: 0.4817
-
-## Files
-
-- `src/prepare_dataset.py` prepares the weather dataset
-- `src/model.py` defines the Transformer architecture
-- `src/train_model.py` trains, validates, and tests the model
-- `src/evaluate_model.py` generates predictions and evaluation metrics
-- `src/plot_results.py` creates the training and validation loss plot
-- `src/demo.py` runs one test example for a quick live demonstration
-
-## How to Run
-
-Run the following commands from the project root folder.
-
-### Install Dependencies
+## Run it
 
 ```bash
 uv sync
-````
-
-### Prepare the Dataset
-
-```bash
-uv run python src/prepare_dataset.py
+uv run python src/prepare_dataset.py     # build train/val/test windows
+uv run python src/train_model.py         # train + test
+uv run python src/evaluate_model.py      # generate predictions + metrics
+uv run python src/baselines.py           # compare with naive baselines
+uv run python src/demo.py                # one test example end to end
 ```
 
-### Train and Test the Model
+A trained model is included in `outputs/models/weather_transformer.keras`.
 
-```bash
-uv run python src/train_model.py
-```
+## Project files
 
-### Generate Evaluation Results
+| File | Purpose |
+|---|---|
+| `src/prepare_dataset.py` | Raw Open-Meteo CSV (included) → daily windows → train/val/test |
+| `src/model.py` | Positional embedding, encoder and decoder layers |
+| `src/train_model.py` | Training with early stopping, test evaluation |
+| `src/evaluate_model.py` | Decoding, ROUGE-L, rain and cloud accuracy |
+| `src/baselines.py` | Majority and persistence baselines |
+| `src/plot_results.py` | Loss curves (`outputs/results/loss_plot.png`) |
 
-```bash
-uv run python src/evaluate_model.py
-```
-
-### Generate the Loss Plot
-
-```bash
-uv run python src/plot_results.py
-```
-
-### Run the Quick Demo
-
-```bash
-uv run python src/demo.py
-```
-
-## Evaluation Metrics
-
-The project uses several evaluation metrics:
-
-* **Test token accuracy** measures how often the model predicts the correct target token during test evaluation.
-* **ROUGE-L** measures similarity between the generated summary and the actual target summary.
-* **Rain condition accuracy** measures whether the generated rain category matches the actual rain category.
-* **Cloud condition accuracy** measures whether the generated cloud category matches the actual cloud category.
-
-## Limitations
-
-* The dataset contains weather data from only one location.
-* The dataset is relatively small for a Transformer model.
-* Weather summary targets are generated using predefined rules and thresholds.
-* The model can struggle with exact numerical values such as temperature and humidity.
-* Cloud condition prediction is less accurate than rain condition prediction.
-* Validation results indicate some overfitting after the best validation epoch.
-
-## Future Work
-
-Possible improvements include:
-
-* Training with more years of weather data
-* Including multiple geographic locations
-* Tuning the embedding size, number of attention heads, and feed-forward dimension
-
-
+**Stack:** Python · TensorFlow/Keras · pandas · rouge-score · uv
