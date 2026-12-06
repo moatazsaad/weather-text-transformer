@@ -2,6 +2,8 @@
   <img src="./assets/readme/hero.svg" width="100%" alt="Weather Text Transformer: a Transformer encoder-decoder reads 24 hours of hourly weather and writes tomorrow's forecast as a sentence. Real test example, 18 January 2026, College Park MD: the model wrote mostly clear, no rain, high 2 °C, low 2 °C; the actual was mostly clear, no rain, high 5 °C, low −7 °C.">
 </h1>
 
+<p align="center"><a href="https://github.com/moatazsaad/weather-text-transformer/actions/workflows/tests.yml"><img src="https://github.com/moatazsaad/weather-text-transformer/actions/workflows/tests.yml/badge.svg" alt="tests"></a></p>
+
 A sequence-to-sequence Transformer that turns one day of hourly weather readings into a one-sentence forecast for the next day. It was built to understand attention models end to end: data windows, tokenization, encoder-decoder training, decoding and evaluation. It is honestly compared with naive baselines.
 
 ## Example outputs (real test days)
@@ -76,6 +78,17 @@ uv run python src/demo.py                # one test example end to end
 
 A trained model is included in `outputs/models/weather_transformer.keras`.
 
+## Tests
+
+```bash
+uv run pytest -q          # or: pip install pytest && pytest -q tests
+```
+
+13 tests, no TensorFlow needed:
+- **Leakage guards:** the split is chronological with no overlapping days, every input is exactly 24 hours, and every target is the next day.
+- **Baseline helpers:** category and temperature parsing.
+- **README numbers:** the baseline table above is recomputed from the saved predictions, so it can't drift.
+
 ## Project files
 
 | File | Purpose |
@@ -86,5 +99,6 @@ A trained model is included in `outputs/models/weather_transformer.keras`.
 | `src/evaluate_model.py` | Decoding, ROUGE-L, rain and cloud accuracy |
 | `src/baselines.py` | Majority and persistence baselines |
 | `src/plot_results.py` | Loss curves (`outputs/results/loss_plot.png`) |
+| `tests/` | Data-leakage checks, baseline helpers, README numbers |
 
 **Stack:** Python · TensorFlow/Keras · pandas · rouge-score · uv
